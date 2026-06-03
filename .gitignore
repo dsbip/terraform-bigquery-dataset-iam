@@ -1,0 +1,22 @@
+# Local Terraform state & caches
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+
+# Variable files that may carry secrets
+*.tfvars
+*.tfvars.json
+!examples/*.tfvars
+
+# Local tooling (downloaded terraform binary, etc.)
+.tools/
+
+# Local Claude Code / editor config
+.claude/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db

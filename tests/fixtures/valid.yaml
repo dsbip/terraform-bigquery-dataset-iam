@@ -1,0 +1,9 @@
+ds_alpha:
+  roles/bigquery.dataViewer:
+    - user:alice@example.com
+    - user:bob@example.com
+  roles/bigquery.dataEditor:
+    - group:eng@example.com
+ds_beta:
+  roles/bigquery.dataOwner:
+    - serviceAccount:svc@proj.iam.gserviceaccount.com

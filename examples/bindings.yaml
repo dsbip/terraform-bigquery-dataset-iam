@@ -1,0 +1,28 @@
+# Example input for the bigquery-dataset-iam module.
+#
+# Structure:
+#   <dataset_id>:
+#     <role>:
+#       - <principal>
+#       - <principal>
+#
+# Notes:
+#   * Principals MUST be a YAML list (each item starts with "- ").
+#   * Principals MUST carry an IAM prefix: user:, group:, serviceAccount:,
+#     domain:, or be allUsers / allAuthenticatedUsers.
+#   * Roles can be predefined (roles/bigquery.dataViewer) or custom
+#     (projects/<project>/roles/<id>).
+
+analytics:
+  roles/bigquery.dataViewer:
+    - group:data-consumers@example.com
+    - user:alice@example.com
+  roles/bigquery.dataEditor:
+    - serviceAccount:etl-loader@my-project.iam.gserviceaccount.com
+
+raw_events:
+  roles/bigquery.dataOwner:
+    - group:data-platform-admins@example.com
+  roles/bigquery.dataViewer:
+    - serviceAccount:etl-loader@my-project.iam.gserviceaccount.com
+    - user:bob@example.com
