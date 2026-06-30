@@ -14,7 +14,6 @@ module "bigquery_dataset_iam" {
 
   project_id    = "my-project"
   bindings_file = "${path.module}/bindings.yaml"
-  authoritative = false
 }
 
 output "managed_grants" {

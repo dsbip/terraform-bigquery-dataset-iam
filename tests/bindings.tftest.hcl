@@ -6,6 +6,10 @@
 # Run from the module root:
 #   terraform init
 #   terraform test
+#
+# NOTE: these tests verify the flatten/mapping logic only. They cannot observe
+# the apply-time behaviour that motivates this module — google_bigquery_dataset_access
+# preserving authorized views — because that is real-API behaviour, not plan output.
 
 mock_provider "google" {}
 
@@ -13,24 +17,18 @@ variables {
   project_id = "test-project"
 }
 
-# --- Member strategy (default, non-authoritative) ---------------------------
+# --- Flattening & counts -----------------------------------------------------
 
-run "member_strategy_flattens_yaml" {
+run "flattens_yaml_to_access_entries" {
   command = plan
 
   variables {
     bindings_file = "tests/fixtures/valid.yaml"
-    authoritative = false
   }
 
   assert {
-    condition     = length(google_bigquery_dataset_iam_member.this) == 4
-    error_message = "valid.yaml should flatten to 4 (dataset, role, principal) members"
-  }
-
-  assert {
-    condition     = length(google_bigquery_dataset_iam_binding.this) == 0
-    error_message = "No authoritative bindings should exist in member mode"
+    condition     = length(google_bigquery_dataset_access.this) == 4
+    error_message = "valid.yaml should flatten to 4 (dataset, role, principal) access entries"
   }
 
   assert {
@@ -39,7 +37,7 @@ run "member_strategy_flattens_yaml" {
   }
 }
 
-run "member_keys_and_values_are_correct" {
+run "dataset_and_role_are_set" {
   command = plan
 
   variables {
@@ -47,18 +45,59 @@ run "member_keys_and_values_are_correct" {
   }
 
   assert {
-    condition     = google_bigquery_dataset_iam_member.this["ds_alpha|roles/bigquery.dataViewer|user:alice@example.com"].member == "user:alice@example.com"
-    error_message = "Expected alice to be bound under ds_alpha/dataViewer"
+    condition     = google_bigquery_dataset_access.this["ds_alpha|roles/bigquery.dataViewer|user:alice@example.com"].dataset_id == "ds_alpha"
+    error_message = "Expected ds_alpha as the dataset for alice's grant"
   }
 
   assert {
-    condition     = google_bigquery_dataset_iam_member.this["ds_beta|roles/bigquery.dataOwner|serviceAccount:svc@proj.iam.gserviceaccount.com"].role == "roles/bigquery.dataOwner"
-    error_message = "Expected the service account to hold dataOwner on ds_beta"
+    condition     = google_bigquery_dataset_access.this["ds_beta|roles/bigquery.dataOwner|serviceAccount:svc@proj.iam.gserviceaccount.com"].role == "roles/bigquery.dataOwner"
+    error_message = "Expected dataOwner role for the service account on ds_beta"
+  }
+}
+
+# --- Principal -> typed field mapping ---------------------------------------
+
+run "principal_types_map_to_correct_fields" {
+  command = plan
+
+  variables {
+    bindings_file = "tests/fixtures/types.yaml"
   }
 
   assert {
-    condition     = google_bigquery_dataset_iam_member.this["ds_alpha|roles/bigquery.dataEditor|group:eng@example.com"].dataset_id == "ds_alpha"
-    error_message = "Expected eng group on ds_alpha/dataEditor"
+    condition     = google_bigquery_dataset_access.this["ds_types|roles/bigquery.dataViewer|user:alice@example.com"].user_by_email == "alice@example.com"
+    error_message = "user: should map to user_by_email"
+  }
+
+  assert {
+    condition     = google_bigquery_dataset_access.this["ds_types|roles/bigquery.dataViewer|serviceAccount:svc@proj.iam.gserviceaccount.com"].user_by_email == "svc@proj.iam.gserviceaccount.com"
+    error_message = "serviceAccount: should map to user_by_email (BigQuery stores SAs there)"
+  }
+
+  assert {
+    condition     = google_bigquery_dataset_access.this["ds_types|roles/bigquery.dataViewer|group:eng@example.com"].group_by_email == "eng@example.com"
+    error_message = "group: should map to group_by_email"
+  }
+
+  assert {
+    condition     = google_bigquery_dataset_access.this["ds_types|roles/bigquery.dataViewer|domain:example.com"].domain == "example.com"
+    error_message = "domain: should map to domain"
+  }
+
+  assert {
+    condition     = google_bigquery_dataset_access.this["ds_types|roles/bigquery.dataViewer|allAuthenticatedUsers"].special_group == "allAuthenticatedUsers"
+    error_message = "allAuthenticatedUsers should map to special_group"
+  }
+
+  assert {
+    condition     = google_bigquery_dataset_access.this["ds_types|roles/bigquery.dataViewer|principalSet://iam.googleapis.com/locations/global/workforcePools/pool/*"].iam_member == "principalSet://iam.googleapis.com/locations/global/workforcePools/pool/*"
+    error_message = "Federated principalSet:// should fall back to the generic iam_member field"
+  }
+
+  # Exactly one principal field must be set per entry, others null.
+  assert {
+    condition     = google_bigquery_dataset_access.this["ds_types|roles/bigquery.dataViewer|user:alice@example.com"].group_by_email == null
+    error_message = "A user: entry must not also set group_by_email"
   }
 }
 
@@ -74,47 +113,20 @@ run "inline_bindings_variable_works" {
   }
 
   assert {
-    condition     = length(google_bigquery_dataset_iam_member.this) == 2
-    error_message = "Inline bindings should produce 2 members"
+    condition     = length(google_bigquery_dataset_access.this) == 2
+    error_message = "Inline bindings should produce 2 access entries"
   }
 
   assert {
-    condition     = google_bigquery_dataset_iam_member.this["d1|roles/bigquery.dataViewer|group:g@example.com"].member == "group:g@example.com"
-    error_message = "Inline binding member value mismatch"
+    condition     = google_bigquery_dataset_access.this["d1|roles/bigquery.dataViewer|group:g@example.com"].group_by_email == "g@example.com"
+    error_message = "Inline group binding should map to group_by_email"
   }
 }
 
-# --- Authoritative strategy --------------------------------------------------
-
-run "authoritative_strategy_groups_by_role" {
+run "duplicate_principals_are_collapsed" {
   command = plan
 
   variables {
-    bindings_file = "tests/fixtures/valid.yaml"
-    authoritative = true
-  }
-
-  assert {
-    condition     = length(google_bigquery_dataset_iam_binding.this) == 3
-    error_message = "valid.yaml should collapse to 3 (dataset, role) bindings"
-  }
-
-  assert {
-    condition     = length(google_bigquery_dataset_iam_member.this) == 0
-    error_message = "No member resources should exist in authoritative mode"
-  }
-
-  assert {
-    condition     = toset(google_bigquery_dataset_iam_binding.this["ds_alpha|roles/bigquery.dataViewer"].members) == toset(["user:alice@example.com", "user:bob@example.com"])
-    error_message = "ds_alpha/dataViewer should bind exactly alice and bob"
-  }
-}
-
-run "authoritative_dedupes_principals" {
-  command = plan
-
-  variables {
-    authoritative = true
     bindings = {
       d1 = {
         "roles/bigquery.dataViewer" = ["user:a@example.com", "user:a@example.com"]
@@ -123,7 +135,7 @@ run "authoritative_dedupes_principals" {
   }
 
   assert {
-    condition     = length(google_bigquery_dataset_iam_binding.this["d1|roles/bigquery.dataViewer"].members) == 1
+    condition     = length(google_bigquery_dataset_access.this) == 1
     error_message = "Duplicate principals within a role should be de-duplicated"
   }
 }
@@ -138,8 +150,8 @@ run "empty_input_creates_nothing" {
   }
 
   assert {
-    condition     = length(google_bigquery_dataset_iam_member.this) == 0
-    error_message = "Empty input should create no member resources"
+    condition     = length(google_bigquery_dataset_access.this) == 0
+    error_message = "Empty input should create no access entries"
   }
 
   assert {
@@ -173,6 +185,6 @@ run "unprefixed_member_is_rejected" {
   }
 
   expect_failures = [
-    google_bigquery_dataset_iam_member.this,
+    google_bigquery_dataset_access.this,
   ]
 }

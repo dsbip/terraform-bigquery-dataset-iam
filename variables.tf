@@ -31,17 +31,3 @@ variable "project_id" {
   type        = string
   default     = null
 }
-
-variable "authoritative" {
-  description = <<-EOT
-    Binding strategy:
-      - false (default): use google_bigquery_dataset_iam_member, which is
-        additive / non-authoritative. Each (dataset, role, principal) is managed
-        independently and grants made outside this module are left untouched.
-      - true: use google_bigquery_dataset_iam_binding, which is authoritative
-        for each (dataset, role) pair. Terraform will REMOVE any principal not
-        listed in the YAML for that role. Use with care.
-  EOT
-  type        = bool
-  default     = false
-}

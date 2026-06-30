@@ -1,0 +1,8 @@
+ds_types:
+  roles/bigquery.dataViewer:
+    - user:alice@example.com
+    - serviceAccount:svc@proj.iam.gserviceaccount.com
+    - group:eng@example.com
+    - domain:example.com
+    - allAuthenticatedUsers
+    - principalSet://iam.googleapis.com/locations/global/workforcePools/pool/*
